@@ -17,6 +17,14 @@ controller_manager:
   ros__parameters:
     update_rate: 100  # Hz
 
+    # Clamp each command to the joint limits of the robot description before
+    # it reaches Gazebo. The steering limits are each front wheel's Ackermann
+    # range at the driver's maximum central steering angle (ros2_control.xacro):
+    # the ackermann_steering_controller has no steering limit of its own, and a
+    # wheel commanded past its range stuck on the hard stop in Gazebo, steering
+    # against the other wheel. Read once, when the robot description arrives.
+    enforce_command_limits: true
+
     joint_state_broadcaster:
       type: joint_state_broadcaster/JointStateBroadcaster
 
