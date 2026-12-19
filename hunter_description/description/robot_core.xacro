@@ -12,6 +12,35 @@
   <xacro:property name="y_base_to_wheel" value="0.2925" />
   <xacro:property name="max_steer_angle_central" value="0.461" />
 
+  <!-- Steering range of each front wheel (rad).
+       The Hunter turns both front wheels through one Ackermann linkage, and its
+       driver (hunter_base) limits the central, bicycle-model angle d to
+       max_steer_angle_central (HunterV2Params). At a central angle d the wheel
+       on the inside of the turn steers further than d and the outside wheel less:
+         tan(inner) = L tan(d) / (L - T/2 tan(d))
+         tan(outer) = L tan(d) / (L + T/2 tan(d))
+       with L the wheelbase and T the steering track (0.569 and 0.386 rad here).
+       A wheel is the inner one when it turns towards its own side, so the left
+       wheel may steer +inner (left) and -outer (right), the right wheel the
+       mirror image. ros2_control.xacro clamps the steering commands to exactly
+       these ranges, which keeps both wheels at the same d when the controller
+       asks for more than the driver allows.
+       The hard limits sit steer_hard_stop_margin beyond the ranges, so a
+       commanded wheel never reaches them. Gazebo's DART engine stops servoing a
+       joint while it rests on a position limit: a wheel commanded onto its hard
+       stop stayed there, steering against the other wheel, until tyre forces
+       happened to push it off. The margin is also less than the 0.0087 rad
+       by which ros2_control's joint limiter tolerates a joint outside its
+       limits before it throws. -->
+  <xacro:property name="steer_wheelbase" value="${x_base_to_front - x_base_to_rear}" />
+  <xacro:property name="steer_track" value="${2 * y_base_to_wheel}" />
+  <xacro:property name="steer_tan_central" value="${tan(max_steer_angle_central)}" />
+  <xacro:property name="max_steer_angle_inner"
+                  value="${atan(steer_wheelbase * steer_tan_central / (steer_wheelbase - steer_track / 2 * steer_tan_central))}" />
+  <xacro:property name="max_steer_angle_outer"
+                  value="${atan(steer_wheelbase * steer_tan_central / (steer_wheelbase + steer_track / 2 * steer_tan_central))}" />
+  <xacro:property name="steer_hard_stop_margin" value="0.005" />
+
   <link name="base_link"/>
 
   <joint name="chassis_joint" type="fixed">
@@ -34,8 +63,11 @@
     <child link="rear_left_wheel"/> 
     <origin xyz="${x_base_to_rear} ${y_base_to_wheel} ${z_base_to_wheel}" rpy="${pi/2} 0 0" />
     <axis xyz="0 0 -1" />
-    <dynamics damping="0.2" friction="15"/> 
-    <limit effort="10.0" velocity="10.0"/>
+    <!-- The joint is velocity-commanded through gz_ros2_control, whose motor
+         torque is capped at the effort limit: a 15 N m joint friction against
+         a 10 N m limit left the wheel unable to turn in Gazebo Sim. -->
+    <dynamics damping="0.01" friction="0.1"/>
+    <limit effort="100.0" velocity="20.0"/>
   </joint>
   <xacro:gazebo_friction reference="rear_left_wheel"/>
 
@@ -48,9 +80,10 @@
     <child link="rear_right_wheel"/> 
     <origin xyz="${x_base_to_rear} -${y_base_to_wheel} ${z_base_to_wheel}" rpy="${pi/2} 0 0" />
     <axis xyz="0 0 -1"/>
-    <dynamics damping="0.2" friction="15"/> 
-    <limit effort="10.0" velocity="10.0"/>
-    <mimic joint="rear_left_wheel_joint" multiplier="1.0" offset="0.0"/>
+    <!-- Not a mimic joint: the Ackermann controller drives each rear wheel at
+         its own speed (inner and outer wheels differ in a turn). -->
+    <dynamics damping="0.01" friction="0.1"/>
+    <limit effort="100.0" velocity="20.0"/>
   </joint>
   <xacro:gazebo_friction reference="rear_right_wheel"/>
 
@@ -63,7 +96,10 @@
     <child link="front_left_steering_link"/> 
     <origin xyz="${x_base_to_front} ${y_base_to_wheel} ${z_base_to_wheel}" rpy="${pi/2} 0 0" />
     <axis   xyz="0 1 0" />
-    <limit  lower="-${max_steer_angle_central}"  upper="${max_steer_angle_central}"  effort="10.0"  velocity="1" />
+    <!-- Positive steers left: the left wheel is the inner one turning left. -->
+    <limit  lower="${-(max_steer_angle_outer + steer_hard_stop_margin)}"
+            upper="${max_steer_angle_inner + steer_hard_stop_margin}"
+            effort="50.0"  velocity="1" />
     <dynamics damping="0.2"/>
   </joint>
 
@@ -87,9 +123,13 @@
     <child link="front_right_steering_link"/> 
     <origin xyz="${x_base_to_front}  -${y_base_to_wheel} ${z_base_to_wheel}" rpy="${pi/2} 0 0" />
     <axis   xyz="0 1 0" />
-    <limit  lower="-${max_steer_angle_central}"  upper="${max_steer_angle_central}"  effort="10.0"  velocity="1" />
+    <!-- Negative steers right: the right wheel is the inner one turning right. -->
+    <limit  lower="${-(max_steer_angle_inner + steer_hard_stop_margin)}"
+            upper="${max_steer_angle_outer + steer_hard_stop_margin}"
+            effort="50.0"  velocity="1" />
     <dynamics damping="0.2"/>
-    <mimic joint="front_left_steering_joint" multiplier="1.0" offset="0.0"/>
+    <!-- Not a mimic joint: the Ackermann controller sets the inner and outer
+         steering angles separately, both from one central angle. -->
   </joint>
   
   <link name="front_right_wheel">

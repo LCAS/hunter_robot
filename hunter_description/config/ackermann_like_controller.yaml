@@ -1,59 +1,65 @@
+# ros2_control controllers for the simulated AgileX Hunter 2.0 (ROS 2 Jazzy,
+# Gazebo Sim + gz_ros2_control).
+#
+# The Hunter has two steered front wheels and two driven rear wheels: the
+# kinematic model of ros2_controllers' AckermannSteeringController. The
+# controller is named ackermann_controller so the simulation exposes the same
+# interface as the real hunter_base driver:
+#   /ackermann_controller/reference  geometry_msgs/TwistStamped  (command)
+#   /ackermann_controller/odometry   nav_msgs/Odometry           (wheel odometry)
+#
+# This is the package default, for a Gazebo started from this workspace. The
+# JABAS deployment loads its copy from robot_configurations
+# (platforms/hunter/defaults/params/controllers.yaml), which the separate
+# Gazebo container can read.
+
 controller_manager:
   ros__parameters:
-    update_rate: 50 # Hz
-    use_sim_time: true
+    update_rate: 100  # Hz
 
-    ackermann_like_controller:
-      type: tricycle_controller/TricycleController
+    # Clamp each command to the joint limits of the robot description before
+    # it reaches Gazebo. The steering limits are each front wheel's Ackermann
+    # range at the driver's maximum central steering angle (ros2_control.xacro):
+    # the ackermann_steering_controller has no steering limit of its own, and a
+    # wheel commanded past its range stuck on the hard stop in Gazebo, steering
+    # against the other wheel. Read once, when the robot description arrives.
+    enforce_command_limits: true
 
     joint_state_broadcaster:
       type: joint_state_broadcaster/JointStateBroadcaster
 
+    ackermann_controller:
+      type: ackermann_steering_controller/AckermannSteeringController
+
 joint_state_broadcaster:
   ros__parameters:
-    extra_joints: ["front_left_wheel_joint", "front_right_wheel_joint"]
+    use_sim_time: true
 
-
-ackermann_like_controller:
+ackermann_controller:
   ros__parameters:
-    # Model
-    traction_joint_name: rear_left_wheel_joint # Name of traction joint in URDF
-    steering_joint_name: front_left_steering_joint # Name of steering joint in URDF
-    wheel_radius: 0.165 # Radius of front wheel
-    wheelbase: 0.65 # Distance between center of back wheels and front wheel
+    use_sim_time: true
 
-    # Odometry
-    odom_frame_id: odom
+    # Stop the robot when commands stop arriving.
+    reference_timeout: 0.5  # s
+
+    open_loop: false            # odometry from joint feedback
+    position_feedback: false    # traction state is a velocity (rad/s)
+    velocity_rolling_window_size: 10
+
+    # Two-joint configurations are ordered [right, left].
+    traction_joints_names: [rear_right_wheel_joint, rear_left_wheel_joint]
+    steering_joints_names: [front_right_steering_joint, front_left_steering_joint]
+
+    # Geometry of hunter_description (metres).
+    wheelbase: 0.65142             # front steering axis to rear axle
+    traction_track_width: 0.604    # rear tyre contact patches
+    steering_track_width: 0.585    # front steering axes (kingpins)
+    traction_wheels_radius: 0.165
+
     base_frame_id: base_link
-    publish_rate: 50.0 # publish rate of odom and tf
-    open_loop: false # if True, uses cmd_vel instead of hardware interface feedback to compute odometry
-    enable_odom_tf: false # If True, publishes odom<-base_link TF
-    odom_only_twist: false # If True, publishes on /odom only linear.x and angular.z; Useful for computing odometry in another node, e.g robot_localization's ekf
-    pose_covariance_diagonal: [0.0, 7.0, 14.0, 21.0, 28.0, 35.0] # Need to be set if fusing odom with other localization source
-    twist_covariance_diagonal: [0.0, 7.0, 14.0, 21.0, 28.0, 35.0] # Need to be set if fusing odom with other localization source
-    velocity_rolling_window_size: 10 # Rolling window size of rcppmath::RollingMeanAccumulator applied on linear and angular speeds published on odom
+    odom_frame_id: odom
+    enable_odom_tf: false   # robot_localization publishes odom -> base_link
 
-    # Rate Limiting
-    traction: # All values should be positive
-      # min_velocity: 0.0
-      # max_velocity: 10.0
-      # min_acceleration: 0.0
-      max_acceleration: 5.0
-      # min_deceleration: 0.0
-      max_deceleration: 8.0
-      # min_jerk: 0.0
-      # max_jerk: 10.0
-    steering:
-      min_position: -0.461
-      max_position: 0.461
-      # min_velocity: 0.0
-      max_velocity: 1.0
-      # min_acceleration: 0.0
-      # max_acceleration: 10.0
-
-    # cmd_vel input
-    cmd_vel_timeout: 500 # In milliseconds. Timeout to stop if no cmd_vel is received
-    use_stamped_vel: false # Set to True if using TwistStamped.
-
-    # Debug
-    publish_ackermann_command: true # Publishes AckermannDrive. The speed does not comply to the msg definition, it the wheel angular speed in rad/s.
+    # Same as the real hunter_base driver.
+    pose_covariance_diagonal: [0.001, 0.001, 1000000.0, 1000000.0, 1000000.0, 1000.0]
+    twist_covariance_diagonal: [0.001, 0.001, 1000000.0, 1000000.0, 1000000.0, 1000.0]
