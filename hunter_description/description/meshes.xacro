@@ -1,24 +1,58 @@
 <?xml version="1.0"?>
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro" >
 
+  <!--
+    Visuals use package:// URIs. RViz resolves them through the ament index;
+    Gazebo Sim resolves them through GZ_SIM_RESOURCE_PATH, so a Gazebo that
+    runs without this package installed (e.g. its own container) finds the
+    meshes as long as a directory holding hunter_description/meshes/ is on that
+    path (robot_configurations/gz_assets in the JABAS deployment). The previous
+    file://$(find ...) URIs pointed into the ROS workspace of whoever expanded
+    the xacro, which a separate Gazebo process cannot read.
+
+    Collisions are primitives: a mesh-on-plane wheel contact is slow and
+    unstable in the physics engine, and the robot would have no collision at
+    all wherever the mesh cannot be resolved.
+  -->
+
+  <!-- Wheel collision cylinder: mesh radius is 0.164 m and the tyre is 0.14 m
+       wide with its centre 9.5 mm outboard of the wheel joint, which makes the
+       contact-patch track 0.604 m (AgileX Hunter 2.0: 605 mm). -->
+  <xacro:property name="wheel_collision_radius" value="0.165"/>
+  <xacro:property name="wheel_collision_length" value="0.10"/>
+  <xacro:property name="wheel_collision_offset" value="0.0095"/>
+
   <xacro:macro name="mesh" params="name">
     <visual>
-      <origin xyz="0 0 0" rpy="0 0 0"/> 
+      <origin xyz="0 0 0" rpy="0 0 0"/>
       <geometry>
-        <mesh filename="file://$(find hunter_description)/meshes/${name}.dae" />
+        <mesh filename="package://hunter_description/meshes/${name}.dae" />
       </geometry>
     </visual>
-    <collision>
-      <origin xyz="0 0 0" rpy="0 0 0"/> 
-      <geometry>
-        <mesh filename="file://$(find hunter_description)/meshes/${name}.dae" />
-      </geometry>
-    </collision>
+    <xacro:if value="${name == 'chassis'}">
+      <collision>
+        <!-- Bounding box of chassis.dae in the chassis frame. -->
+        <origin xyz="0.044 0 -0.117" rpy="0 0 0"/>
+        <geometry>
+          <box size="0.96 0.64 0.27"/>
+        </geometry>
+      </collision>
+    </xacro:if>
+    <xacro:if value="${name.endswith('_wheel')}">
+      <collision>
+        <!-- Wheel joints point their z axis at -y of the chassis, so a left
+             wheel's outboard side is -z and a right wheel's is +z. -->
+        <origin xyz="0 0 ${-wheel_collision_offset if 'left' in name else wheel_collision_offset}" rpy="0 0 0"/>
+        <geometry>
+          <cylinder length="${wheel_collision_length}" radius="${wheel_collision_radius}"/>
+        </geometry>
+      </collision>
+    </xacro:if>
   </xacro:macro>
 
   <xacro:macro name="virtual">
     <visual>
-      <origin xyz="0 0 0" rpy="0 0 0"/> 
+      <origin xyz="0 0 0" rpy="0 0 0"/>
       <geometry>
         <cylinder length="0.01" radius="0.01"/>
       </geometry>
@@ -28,13 +62,15 @@
     </visual>
   </xacro:macro>
 
+  <!-- Isotropic tyre friction. The former fdir1 "1 0 0" was expressed in the
+       spinning wheel frame, so the high-friction direction rotated with the
+       wheel; with mu2 = 0.5 that gave a lateral grip that changed every turn. -->
   <xacro:macro name="gazebo_friction" params="reference">
     <gazebo reference="${reference}">
       <mu1 value="1.0"/>
-      <mu2 value="0.5"/>
+      <mu2 value="1.0"/>
       <kp value="10000000.0" />
       <kd value="1.0" />
-      <fdir1 value="1 0 0"/>
     </gazebo>
   </xacro:macro>
 
