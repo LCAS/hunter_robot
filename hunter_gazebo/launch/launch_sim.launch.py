@@ -5,7 +5,7 @@ model and loads its ros2_control controllers (joint_state_broadcaster and the
 Ackermann controller). Drive it with, e.g.:
 
   ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args \
-      -p stamped:=true -r cmd_vel:=/ackermann_controller/reference
+      -p stamped:=true -p use_sim_time:=true -r cmd_vel:=/ackermann_controller/reference
 
 The full robot with its sensors is simulated by hunter_pltf_gazebo.
 """
